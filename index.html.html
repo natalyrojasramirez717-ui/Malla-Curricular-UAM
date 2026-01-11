@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<title>Planificador Académico — Rediseñado y Estable</title>
+<style>
+  :root{
+    --bg:#f4f6f9; --card:#fff; --primary:#0b84ff; --muted:#8a8a8a; --ok:#2d7a4f; --danger:#c0392b;
+  }
+  body{ font-family: "Segoe UI",sans-serif; background:var(--bg); padding:18px; color:#222; }
+  h1{ text-align:center; color:#2c3e50; margin-bottom:8px; }
+  .wrap{ display:grid; grid-template-columns:1fr 360px; gap:18px; align-items:start; }
+  .cuatrimestre{ background:var(--card); padding:14px; border-radius:10px; box-shadow:0 6px 18px rgba(0,0,0,0.06); margin-bottom:12px; }
+  .materia{ padding:10px; border-bottom:1px solid #eee; display:flex; gap:12px; align-items:flex-start; justify-content:space-between; }
+  .materia:last-child{ border-bottom:none; }
+  .materia.bloqueada{ background:#f0f0f0; color:var(--muted); }
+  .materia.aprobada{ background:#eaf7ec; color:var(--ok); font-weight:600; }
+  .meta-left{ flex:1; }
+  .meta-right{ width:160px; text-align:right; display:flex; flex-direction:column; gap:8px; align-items:flex-end; }
+  .horarios{ display:none; margin-top:8px; }
+  .horarios.active{ display:block; }
+  table{ width:100%; border-collapse:collapse; margin-top:12px; font-size:13px; }
+  th,td{ border:1px solid #d0d7df; padding:8px; text-align:center; }
+  th{ background:#eef5ff; font-weight:600; }
+  .ocupado{ background:#d4efdf; font-weight:700; }
+  .badge{ font-size:12px; color:#666; margin-left:8px; }
+  button.primary{ background:var(--primary); color:white; border:none; padding:8px 10px; border-radius:6px; cursor:pointer; }
+  button.ghost{ background:#9aa3ad; color:white; border:none; padding:6px 8px; border-radius:6px; cursor:pointer; font-size:13px; }
+  button.small{ background:#2d7aeb; color:white; border:none; padding:6px 8px; border-radius:6px; cursor:pointer; font-size:13px; }
+  .resumen, .historial{ background:var(--card); padding:12px; border-radius:8px; box-shadow:0 4px 12px rgba(0,0,0,0.04); }
+  small.note{ color:#666; display:block; margin-top:6px; }
+  .controls{ margin-bottom:8px; display:flex; gap:8px; align-items:center; }
+</style>
+</head>
+<body>
+  <h1>Planificador Académico</h1>
+
+  <div class="controls">
+    <button class="primary" id="btn-reset">Reiniciar todo</button>
+    <button class="ghost" id="btn-export">Exportar estado (JSON)</button>
+    <button class="ghost" id="btn-import">Importar estado (JSON)</button>
+  </div>
+
+  <div class="wrap">
+    <div id="contenedor"></div>
+
+    <div>
+      <div id="resumen" class="resumen"></div>
+      <div id="historial" class="historial" style="margin-top:12px; max-height:70vh; overflow:auto"></div>
+    </div>
+  </div>
+
+<script>
+/* =========================
+   1) DEFINICIÓN DE MATERIAS
+   ========================= */
+const materias = [
+ { codigo:"BCO-01", nombre:"Contabilidad I", cuatri:1, req:[], horarios:["Miércoles 18:00-20:30","Jueves 18:00-20:30","Sábado 09:30-12:00"] },
+ { codigo:"BCO-02", nombre:"Metodología de la Investigación", cuatri:1, req:[], horarios:["Martes 18:00-20:30","Jueves 18:00-20:30"] },
+ { codigo:"BCO-03", nombre:"Administración General", cuatri:1, req:[], horarios:["Lunes 18:00-20:30","Miércoles 18:00-20:30"] },
+ { codigo:"BCO-04", nombre:"Matemática I", cuatri:1, req:[], horarios:["Martes 18:00-20:30","Lunes 18:00-20:30","Sábado 07:00-09:30","Jueves 18:00-20:30","Sábado 09:30-12:00","Sábado 13:00-15:30"] },
+ { codigo:"BCO-05", nombre:"Inglés I", cuatri:1, req:[], horarios:["Lunes 18:00-20:30","Sábado 09:30-12:00","Viernes 18:00-20:30","Sábado 07:00-09:30","Sábado 13:00-15:30","Martes 18:00-20:30","Jueves 18:00-20:30"] },
+
+ { codigo:"BCO-06", nombre:"Contabilidad II", cuatri:2, req:["BCO-01"], horarios:["Lunes 18:00-20:30","Martes 18:00-20:30","Jueves 18:00-20:30","Sábado 13:00-15:30"] },
+ { codigo:"BCO-07", nombre:"Gestión y Talento Humano", cuatri:2, req:["BCO-03"], horarios:["Viernes 18:00-20:30"] },
+ { codigo:"BCO-08", nombre:"Matemática Financiera", cuatri:2, req:["BCO-04"], horarios:["Martes 18:00-20:30","Miércoles 18:00-20:30","Viernes 18:00-20:30"] },
+ { codigo:"BCO-09", nombre:"Inglés II", cuatri:2, req:["BCO-05"], horarios:["Martes 18:00-20:30","Miércoles 18:00-20:30","Jueves 18:00-20:30","Viernes 18:00-20:30","Lunes 18:00-20:30","Sábado 09:30-12:00","Sábado 13:00-15:30","Sábado 07:00-09:30"] },
+
+ { codigo:"BCO-10", nombre:"Contabilidad III", cuatri:3, req:["BCO-06"], horarios:["Martes 18:00-20:30"] },
+ { codigo:"BCO-11", nombre:"Estadística I", cuatri:3, req:["BCO-04"], horarios:["Martes 18:00-20:30","Miércoles 18:00-20:30","Lunes 18:00-20:30"] },
+ { codigo:"BCO-12", nombre:"Gestión Aduanal", cuatri:3, req:["BCO-06","BCO-08"], horarios:["Lunes 18:00-20:30"] },
+ { codigo:"BCO-13", nombre:"Legislación Tributaria y Mercantil", cuatri:3, req:[], horarios:["Lunes 18:00-20:30","Jueves 18:00-20:30","Sábado 07:00-09:30"] },
+
+ { codigo:"BCO-14", nombre:"Contabilidad IV", cuatri:4, req:["BCO-10"], horarios:["Jueves 18:00-20:30"] },
+ { codigo:"BCO-15", nombre:"Mercadeo", cuatri:4, req:["BCO-07"], horarios:["Jueves 18:00-20:30","Martes 18:00-20:30","Viernes 18:00-20:30"] },
+ { codigo:"BCO-16", nombre:"Estadística II", cuatri:4, req:["BCO-11"], horarios:["Lunes 18:00-20:30","Martes 18:00-20:30","Miércoles 18:00-20:30","Jueves 18:00-20:30"] },
+ { codigo:"BCO-17", nombre:"Microeconomía", cuatri:4, req:["BCO-08"], horarios:["Lunes 18:00-20:30","Viernes 18:00-20:30","Sábado 07:00-09:30"] },
+
+ { codigo:"BCO-18", nombre:"Contabilidad de Costos I", cuatri:5, req:["BCO-06"], horarios:["Lunes 18:00-20:30","Miércoles 18:00-20:30"] },
+ { codigo:"BCO-19", nombre:"Finanzas I", cuatri:5, req:["BCO-08"], horarios:["Sábado 09:30-12:00","Martes 18:00-20:30","Lunes 18:00-20:30"] },
+ { codigo:"BCO-20", nombre:"Aplic. Tecn. para la toma de decisiones", cuatri:5, req:["BCO-16"], horarios:["Lunes 18:00-20:30"] },
+ { codigo:"BCO-21", nombre:"Macroeconomía", cuatri:5, req:["BCO-17"], horarios:["Martes 18:00-20:30","Viernes 18:00-20:30","Jueves 18:00-20:30"] },
+
+ { codigo:"BCO-22", nombre:"Contabilidad de Costos II", cuatri:6, req:["BCO-18"], horarios:["Miércoles 18:00-20:30"] },
+ { codigo:"BCO-23", nombre:"Finanzas II", cuatri:6, req:["BCO-19"], horarios:["Miércoles 18:00-20:30","Jueves 18:00-20:30","Lunes 18:00-20:30"] },
+ { codigo:"BCO-24", nombre:"Auditoría I", cuatri:6, req:["BCO-03","BCO-18"], horarios:["Viernes 18:00-20:30","Jueves 18:00-20:30"] },
+ { codigo:"BCO-00", nombre:"Electiva", cuatri:6, req:["BCO-06","BCO-18"], horarios:[] },
+
+ { codigo:"BCO-25", nombre:"Contabilidad de Costos III", cuatri:7, req:["BCO-22"], horarios:["Martes 18:00-20:30"] },
+ { codigo:"BCO-26", nombre:"Legislación laboral", cuatri:7, req:[], horarios:["Miércoles 18:00-20:30","Jueves 18:00-20:30","Martes 18:00-20:30","Sábado 09:30-12:00"] },
+ { codigo:"BCO-27", nombre:"Auditoría II", cuatri:7, req:["BCO-06","BCO-24"], horarios:["Miércoles 18:00-20:30"] },
+ { codigo:"BCO-28", nombre:"Gestión de riesgo y control interno", cuatri:7, req:["BCO-06","BCO-24"], horarios:["Lunes 18:00-20:30"] },
+
+ { codigo:"BCO-29", nombre:"Administración de inventarios", cuatri:8, req:["BCO-25"], horarios:["Sábado 07:00-09:30","Jueves 18:00-20:30"] },
+ { codigo:"BCO-30", nombre:"Auditoría forense", cuatri:8, req:["BCO-27"], horarios:["Lunes 18:00-20:30"] },
+ { codigo:"BCO-31", nombre:"Formación de despachos de contaduría pública", cuatri:8, req:["BCO-27"], horarios:["Sábado 09:30-12:00","Viernes 18:00-20:30"] },
+ { codigo:"BCO-32", nombre:"Gestión tributaria", cuatri:8, req:["BCO-13"], horarios:["Martes 18:00-20:30"] },
+ { codigo:"BCO-33", nombre:"Razonamiento moral y decisiones éticas", cuatri:8, req:[], horarios:["Miércoles 18:00-20:30"] }
+
+];
+
+/* =========================
+   2) ESTADO CENTRAL (single source of truth)
+   =========================
+   estado = {
+     aprobadas: {codigo:true},
+     seleccionadas: {codigo:true},
+     horarios: {codigo:"Dia HH:MM-HH:MM"},
+     override: {codigo:newCuatri}, // movimiento de pendientes
+     currentCuatri: number
+   }
+*/
+let estado = {
+  aprobadas: {},
+  seleccionadas: {},
+  horarios: {},
+  override: {},
+  currentCuatri: 1
+};
+
+// cargar persistido (si existe)
+const STORE_KEY = "planificador_estado_v2";
+const saved = localStorage.getItem(STORE_KEY);
+if (saved) {
+  try { estado = JSON.parse(saved); } catch(e){ console.warn("estado corrupto, reiniciando"); localStorage.removeItem(STORE_KEY); }
+}
+
+function guardar(){
+  localStorage.setItem(STORE_KEY, JSON.stringify(estado));
+}
+
+/* =========================
+   3) UTILIDADES
+   ========================= */
+function getMateria(codigo){
+  return materias.find(m=>m.codigo===codigo);
+}
+function getCuatriReal(m){
+  return estado.override[m.codigo] || m.cuatri;
+}
+function requisitosCumplidos(m){
+  return m.req.every(r=> !!estado.aprobadas[r]);
+}
+function puedeSeleccionar(m){
+  // permite seleccionar si requisitos OK y no está aprobada
+  return requisitosCumplidos(m) && !estado.aprobadas[m.codigo];
+}
+function hayConflicto(codigo, nuevoHorario){
+  const cuatri = getCuatriReal(getMateria(codigo));
+
+  return Object.entries(estado.horarios).some(([cod, h])=>{
+    if (cod === codigo) return false;
+    if (h !== nuevoHorario) return false;
+
+    const otra = getMateria(cod);
+    return getCuatriReal(otra) === cuatri;
+  });
+}
+function recalcularOverrides(){
+  materias.forEach(m=>{
+    if (requisitosCumplidos(m) && getCuatriReal(m) > estado.currentCuatri){
+      estado.override[m.codigo] = estado.currentCuatri;
+    }
+  });
+}
+
+
+/* =========================
+   4) RENDER (solo dibuja; no decide lógica)
+   ========================= */
+const contenedor = document.getElementById("contenedor");
+function render(){
+  contenedor.innerHTML = "";
+
+  // mostramos hasta current + 1 para ver el siguiente
+  const maxMostrar = estado.currentCuatri + 1;
+
+  for (let c=1; c<=maxMostrar; c++){
+    const bloque = document.createElement("div");
+    bloque.className = "cuatrimestre";
+    const isCurrent = (c === estado.currentCuatri);
+    bloque.innerHTML = `<h2>${c}° Cuatrimestre ${isCurrent ? "(ACTUAL)" : ""}</h2>`;
+
+    // materias cuyo cuatri real es c
+    const lista = materias.filter(m => getCuatriReal(m) === c);
+
+    if (lista.length === 0){
+      const n = document.createElement("div");
+      n.innerHTML = '<small class="note">No hay materias asignadas.</small>';
+      bloque.appendChild(n);
+    }
+
+    lista.forEach(m=>{
+      const yaAprob = !!estado.aprobadas[m.codigo];
+      const sel = !!estado.seleccionadas[m.codigo];
+      const reqOK = requisitosCumplidos(m);
+      const interactivo = isCurrent && !yaAprob;
+
+      const div = document.createElement("div");
+      div.className = "materia" + (reqOK ? "" : " bloqueada");
+      if (yaAprob) div.classList.add("aprobada");
+
+      // checkbox controla SELECCIÓN (no aprueba)
+      const checked = sel ? "checked" : "";
+      const disabled = (!reqOK || !interactivo) ? "disabled" : "";
+
+      // mostrar horarios si seleccionada o aprobada (para historiales)
+      const showHorarios = sel || yaAprob;
+
+      div.innerHTML = `
+        <div class="meta-left">
+          <label>
+            <input type="checkbox" id="chk-${m.codigo}" ${checked} ${disabled}>
+            ${m.codigo} - ${m.nombre}
+            ${ getCuatriReal(m) !== m.cuatri ? `<span class="badge">moved→${getCuatriReal(m)}</span>` : "" }
+          </label>
+
+          <div class="horarios ${ showHorarios ? "active" : "" }" id="h-${m.codigo}">
+            ${ m.horarios.map(h => `<label style="font-size:13px"><input type="radio" name="hora-${m.codigo}" value="${h}" ${estado.horarios[m.codigo]===h ? "checked" : ""}> ${h}</label><br>`).join("") }
+            <small class="note">Elige horario (visible cuando seleccionas la materia).</small>
+          </div>
+        </div>
+
+        <div class="meta-right">
+          ${ yaAprob ? `<small style="color:var(--ok)">✓ Aprobada</small>` : "" }
+          ${ (!yaAprob) ? `<button class="small" id="aprobar-${m.codigo}" ${ !(sel && estado.horarios[m.codigo]) ? 'disabled title="Selecciona horario primero"' : '' }>Marcar aprobada</button>` : "" }
+          ${ (!yaAprob) ? `<button class="ghost" id="quitar-${m.codigo}" ${ !sel ? 'disabled' : '' }>Quitar selección</button>` : "" }
+        </div>
+      `;
+
+      // checkbox listener
+      const chk = div.querySelector(`#chk-${m.codigo}`);
+      chk.addEventListener('change', (e)=>{
+        if (!interactivo || !reqOK) { render(); return; }
+        if (e.target.checked) {
+          // seleccionar
+          estado.seleccionadas[m.codigo] = true;
+        } else {
+          // deseleccionar
+          delete estado.seleccionadas[m.codigo];
+          delete estado.horarios[m.codigo];
+        }
+        guardar();
+        render();
+      });
+
+      // radios: elegir horario
+      div.querySelectorAll(`input[type=radio][name="hora-${m.codigo}"]`).forEach(r=>{
+        r.disabled = !!estado.aprobadas[m.codigo];
+        r.addEventListener('change', ()=>{
+         if (estado.aprobadas[m.codigo]) return;
+
+         if (hayConflicto(m.codigo, r.value)){
+          alert("Ese horario ya está ocupado por otra materia.");
+          r.checked = false;
+          return;
+       }
+
+       estado.horarios[m.codigo] = r.value;
+       guardar();
+       render();
+       setTimeout(()=>actualizarCalendario(getCuatriReal(m)),0);
+    });
+
+      });
+
+      // botones
+      const btnApr = div.querySelector(`#aprobar-${m.codigo}`);
+      if (btnApr) btnApr.addEventListener('click', ()=>{
+        if (!estado.horarios[m.codigo]) { alert("Selecciona un horario antes de aprobar."); return; }
+        estado.aprobadas[m.codigo] = true;
+        delete estado.seleccionadas[m.codigo];
+
+        
+
+        guardar();
+        render();
+
+      });
+
+      const btnQ = div.querySelector(`#quitar-${m.codigo}`);
+      if (btnQ) btnQ.addEventListener('click', ()=>{
+        delete estado.seleccionadas[m.codigo];
+        delete estado.horarios[m.codigo];
+        guardar();
+        render();
+      });
+
+      bloque.appendChild(div);
+    });
+
+    // si es cuatri actual: botón cerrar y tabla
+    if (isCurrent){
+      const btn = document.createElement("button");
+      btn.className = "primary";
+      btn.style.marginTop = "10px";
+      btn.textContent = "Cerrar cuatrimestre y avanzar";
+      btn.addEventListener('click', ()=> cerrarYAvanzar());
+      bloque.appendChild(btn);
+
+      // tabla calendario actual
+      bloque.appendChild(document.createRange().createContextualFragment(crearTabla(c)));
+      actualizarCalendario(c);
+    } else {
+      // resumen pequeño
+      const summary = document.createElement("div");
+      summary.style.marginTop = "8px";
+      const aprobadas = materias.filter(m => estado.aprobadas[m.codigo] && getCuatriReal(m)===c).map(x=>x.codigo).join(', ') || '-';
+      const pendientes = materias.filter(m => !estado.aprobadas[m.codigo] && getCuatriReal(m)===c).map(x=>x.codigo).join(', ') || '-';
+      summary.innerHTML = `<small>Aprobadas: ${aprobadas} | Pendientes: ${pendientes}</small>`;
+      bloque.appendChild(summary);
+    }
+
+    contenedor.appendChild(bloque);
+  } // end for
+  recalcularOverrides();
+  actualizarResumen();
+  actualizarHistorial();
+
+}
+
+function calcularGraduacion(){
+  let max = 0;
+  materias.forEach(m=>{
+    if (!estado.aprobadas[m.codigo]){
+      const cu = getCuatriReal(m);
+      if (cu > max) max = cu;
+    }
+  });
+  return max || estado.currentCuatri;
+}
+
+
+/* =========================
+   5) LÓGICA: CERRAR Y AVANZAR
+   Regla A: mover automáticamente las materias no seleccionadas/no aprobadas al siguiente cuatri
+   ========================= */
+function cerrarYAvanzar(){
+  const current = estado.currentCuatri;
+
+  // 1) seleccionadas del cuatri actual -> si tienen horario -> aprobar; si no -> mover (Regla A)
+  materias.forEach(m=>{
+    if (getCuatriReal(m) !== current) return;
+    const sel = !!estado.seleccionadas[m.codigo];
+    const apr = !!estado.aprobadas[m.codigo];
+
+    if (sel && estado.horarios[m.codigo]) {
+     delete estado.seleccionadas[m.codigo];
+    }
+
+    else if (sel && !estado.horarios[m.codigo]) {
+      // seleccionada SIN horario: según Regla A la movemos al siguiente cuatri (se quita selección)
+      estado.override[m.codigo] = current + 1;
+      delete estado.seleccionadas[m.codigo];
+      delete estado.horarios[m.codigo];
+    } else if (!sel && !apr) {
+      // pendiente (no seleccionada ni aprobada) -> mover automáticamente
+      estado.override[m.codigo] = current + 1;
+      delete estado.horarios[m.codigo];
+    }
+    // las aprobadas se mantienen
+  });
+
+ estado.currentCuatri++;
+
+
+   recalcularOverrides();
+   guardar();
+   render();
+}
+
+/* =========================
+   6) TABLA / CALENDARIO
+   - pinta materias seleccionadas o aprobadas que pertenezcan al cuatri mostrado
+   ========================= */
+function crearTabla(idx){
+  return `
+    <table id="cal-${idx}">
+      <thead>
+        <tr><th>Hora</th><th>Lunes</th><th>Martes</th><th>Miércoles</th><th>Jueves</th><th>Viernes</th><th>Sábado</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>07:00-09:30</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>09:30-12:00</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>13:00-15:30</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td>18:00-20:30</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+      </tbody>
+    </table>
+  `;
+}
+
+function actualizarCalendario(c){
+  const tabla = document.getElementById(`cal-${c}`);
+  if (!tabla) return;
+  // limpiar
+  [...tabla.querySelectorAll('td:not(:first-child)')].forEach(td => { td.textContent=''; td.classList.remove('ocupado'); });
+
+  materias.filter(m => getCuatriReal(m) === c).forEach(m=>{
+    const sel = !!estado.seleccionadas[m.codigo];
+    const apr = !!estado.aprobadas[m.codigo];
+    if (!sel && !apr) return;
+    const horario = estado.horarios[m.codigo];
+    if (!horario) return;
+
+    const parts = horario.split(' ');
+    if (parts.length < 2) return;
+    const dia = parts[0];
+    const hora = parts.slice(1).join(' ');
+    const fila = [...tabla.rows].find(r => r.cells[0].textContent === hora);
+    const colMap = {"Lunes":1,"Martes":2,"Miércoles":3,"Jueves":4,"Viernes":5,"Sábado":6};
+    const col = colMap[dia];
+    if (fila && col){
+      const label = apr ? `${m.codigo} (A)` : m.codigo;
+      if (fila.cells[col].textContent) fila.cells[col].textContent += ` / ${label}`; else fila.cells[col].textContent = label;
+      fila.cells[col].classList.add('ocupado');
+    }
+  });
+}
+
+/* =========================
+   7) RESUMEN / HISTORIAL / UTIL
+   ========================= */
+function actualizarResumen(){
+  const aprob = Object.keys(estado.aprobadas).length;
+  const sel = Object.keys(estado.seleccionadas).length;
+  const grad = calcularGraduacion();
+
+document.getElementById("resumen").innerHTML = `
+<strong>Cuatrimestre actual:</strong> ${estado.currentCuatri}
+&nbsp; | &nbsp; <strong>Seleccionadas:</strong> ${sel}
+&nbsp; | &nbsp; <strong>Aprobadas:</strong> ${aprob}
+<br>
+<strong>Proyección de graduación:</strong> Cuatrimestre ${grad}
+`;
+
+}
+
+function actualizarHistorial(){
+  const aprobList = Object.keys(estado.aprobadas).map(c=> {
+    const m = getMateria(c) || { nombre: '(n/a)' }; return `<li>${c} — ${m.nombre}</li>`;
+  }).join('') || '<li>-</li>';
+
+  const pendientesList = materias.filter(m=> !estado.aprobadas[m.codigo]).map(m=>`<li>${m.codigo} — ${m.nombre} (cuatri ${getCuatriReal(m)})</li>`).join('') || '<li>-</li>';
+  const bloqueadasList = materias.filter(m=> !requisitosCumplidos(m)).map(m=>`<li>${m.codigo} — ${m.nombre}</li>`).join('') || '<li>-</li>';
+
+  document.getElementById("historial").innerHTML = `
+    <h3>Historial</h3>
+    <strong>Aprobadas</strong><ul>${aprobList}</ul>
+    <strong>Pendientes (cuatri real)</strong><ul>${pendientesList}</ul>
+    <strong>Bloqueadas por requisitos</strong><ul>${bloqueadasList}</ul>
+  `;
+}
+
+/* =========================
+   8) CONTROLES UTILES (export/import/reset)
+   ========================= */
+document.getElementById("btn-reset").addEventListener('click', ()=>{
+  if (!confirm("¿Reiniciar todo el estado?")) return;
+  localStorage.removeItem(STORE_KEY);
+  estado = { aprobadas:{}, seleccionadas:{}, horarios:{}, override:{}, currentCuatri:1 };
+  render();
+});
+
+document.getElementById("btn-export").addEventListener('click', ()=>{
+  const data = JSON.stringify(estado, null, 2);
+  prompt("Copia el JSON de tu estado (puedes pegarlo en un archivo para backup):", data);
+});
+
+document.getElementById("btn-import").addEventListener('click', ()=>{
+  const txt = prompt("Pega aquí un JSON válido para importar estado:");
+  if (!txt) return;
+  try {
+    const obj = JSON.parse(txt);
+
+    // simple validación mínima
+    if (typeof obj !== "object" || !obj.currentCuatri) throw new Error("JSON no válido");
+    estado = obj;
+    guardar();
+    render();
+  } catch(e){
+    alert("JSON inválido: " + e.message);
+  }
+});
+
+/* =========================
+   9) INICIO
+   ========================= */
+render();
+
+</script>
+</body>
+</html>
